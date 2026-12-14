@@ -1,3 +1,26 @@
+# Local Android builds, signing material and per-title files
+*.apk
+*.aab
+*.apks
+*.idsig
+*.p12
+*.jks
+*.keystore
+*.pem
+*.so
+*.sav
+*.3dsx
+*.rom
+*.ncch
+*.nds
+*.hints
+*.dat
+*.zip
+.env
+.env.*
+/games/
+/private/
+/local/
 /target
 build/
 *.log

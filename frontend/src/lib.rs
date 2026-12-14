@@ -305,6 +305,8 @@ pub fn run(mut args: Vec<String>) {
     let slow: Option<f64> = std::env::var("ZAKURO_SLOW_FRAMES").ok().and_then(|ms| ms.parse().ok());
     prepare_shaders(&mut system, &font, &settings, &pad);
     let hint = if probe.is_none() { hint::Hint::new(frame) } else { None };
+    #[cfg(target_os = "android")]
+    let mut warmup = 50u32;
     loop {
         let began = Instant::now();
         let (mut keys, mut axes, fingers, second_touch, pad_used, osh_pb, motion) = {
@@ -730,6 +732,10 @@ pub fn run(mut args: Vec<String>) {
             }
         }
         let now = Instant::now();
+        #[cfg(target_os = "android")]
+        if zakuro_gpu::dds::ENABLE.load(std::sync::atomic::Ordering::Relaxed) {
+            next = zakuro_gpu::dds::schedule(next, now, frame, behind, &mut warmup);
+        }
         if let Some(hint) = &hint {
             hint.report(now - began);
         }

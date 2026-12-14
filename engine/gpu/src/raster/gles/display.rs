@@ -266,7 +266,7 @@ pub(super) unsafe fn follow_window(egl: &Egl, wanted: *mut c_void) -> bool {
         log::warn!("could not show the screens in the new window, 0x{:X}", egl.egl.GetError());
         return false;
     }
-    egl.egl.SwapInterval(egl.display, 1);
+    egl.egl.SwapInterval(egl.display, window_interval());
     egl.surface.store(surface as *mut c_void, std::sync::atomic::Ordering::Release);
     WINDOW_IN_USE.store(wanted, std::sync::atomic::Ordering::Release);
     log::info!("the screens went to a new window");
@@ -289,6 +289,18 @@ pub fn panel_timing() -> Option<(std::time::Duration, Option<std::time::Duration
     let period = PANEL_PERIOD.load(std::sync::atomic::Ordering::Relaxed);
     let slack = PANEL_SLACK.swap(0, std::sync::atomic::Ordering::Relaxed);
     (period > 0).then(|| (std::time::Duration::from_nanos(period), (slack > 0).then(|| std::time::Duration::from_nanos(slack))))
+}
+
+#[cfg(target_os = "android")]
+#[path = "girdenia.rs"]
+mod girdenia;
+
+fn window_interval() -> i32 {
+    #[cfg(target_os = "android")]
+    if crate::dds::ENABLE.load(std::sync::atomic::Ordering::Relaxed) {
+        return 0;
+    }
+    1
 }
 
 pub(super) fn monotonic_micros() -> u64 {
@@ -1320,6 +1332,10 @@ pub(super) fn show(gl: GlRef, parts: Vec<Part>, frames: u32) -> Result<(), Strin
                 gl.bind_texture(glow::TEXTURE_2D, Some(canvas.texture));
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
             }
+            #[cfg(target_os = "android")]
+            if crate::dds::ENABLE.load(std::sync::atomic::Ordering::Relaxed) {
+                girdenia::before_swap(panel);
+            }
             if panel.egl.egl.SwapBuffers(panel.egl.display, panel.egl.surface()) == 0 {
                 return Err("could not swap the panel's buffers".into());
             }
@@ -1743,7 +1759,7 @@ impl Egl {
                 [size(egl::RED_SIZE), size(egl::GREEN_SIZE), size(egl::BLUE_SIZE), size(egl::ALPHA_SIZE)] == [8, 8, 8, 0]
             });
             let config = exact.unwrap_or(configs[0]);
-            let (egl, gl) = Egl::on_window((library, gles), loaded, display, config, window as glutin_egl_sys::EGLNativeWindowType, 1)?;
+            let (egl, gl) = Egl::on_window((library, gles), loaded, display, config, window as glutin_egl_sys::EGLNativeWindowType, window_interval())?;
             let (mut width, mut height) = (0, 0);
             egl.egl.QuerySurface(egl.display, egl.surface(), egl::WIDTH as i32, &mut width);
             egl.egl.QuerySurface(egl.display, egl.surface(), egl::HEIGHT as i32, &mut height);

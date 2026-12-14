@@ -18,7 +18,7 @@ import android.view.WindowManager;
  * One of the 3DS's screens on the handheld's second display, the bottom one
  * on the RG DS: a Presentation holding a SurfaceView, whose surface the
  * renderer draws into and whose touches go to the 3DS's touch screen. The
- * native methods are registered by frontend/src/android.rs.
+ * native methods are registered by android/src/lib.rs.
  */
 public final class SecondScreen implements SurfaceHolder.Callback, View.OnTouchListener {
     static native void surfaceReady(Surface surface);
@@ -29,12 +29,43 @@ public final class SecondScreen implements SurfaceHolder.Callback, View.OnTouchL
 
     /** kept so that it is not collected while it shows. */
     private static Presentation shown;
+    private static volatile boolean active, registered;
+
+    // Keep the surface attached until the task snapshot has been taken.
+    private static void setExposed(boolean exposed) {
+        Window window = shown == null ? null : shown.getWindow();
+        if (window == null) return;
+        WindowManager.LayoutParams attrs = window.getAttributes();
+        attrs.alpha = exposed ? 1f : 0f;
+        if (exposed) attrs.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else attrs.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        window.setAttributes(attrs);
+    }
+
+    static void hideForHome() {
+        active = false;
+        setExposed(false);
+    }
+
+    static void resume(Activity activity) {
+        active = true;
+        if (shown != null) setExposed(true);
+        else if (registered) show(activity);
+    }
+
+    static void pause() {
+        active = false;
+        Presentation old = shown;
+        shown = null;
+        if (old != null) old.dismiss();
+    }
 
     /**
      * shows the screen on the first display that is not the activity's, from
      * the activity's own thread, and says whether there was such a display.
      */
     public static boolean show(final Activity activity) {
+        registered = true;
         DisplayManager displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
         int own = activity.getWindowManager().getDefaultDisplay().getDisplayId();
         Display other = null;
@@ -52,6 +83,7 @@ public final class SecondScreen implements SurfaceHolder.Callback, View.OnTouchL
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (!active || shown != null || activity.isFinishing()) return;
                 Presentation presentation = new Presentation(activity, target);
                 SurfaceView view = new SurfaceView(presentation.getContext());
                 SecondScreen screen = new SecondScreen();
@@ -62,6 +94,7 @@ public final class SecondScreen implements SurfaceHolder.Callback, View.OnTouchL
                 Window window = presentation.getWindow();
                 if (window != null) {
                     // touchable, but never taking the buttons from the game
+                    window.setWindowAnimations(0);
                     window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_FULLSCREEN
                             | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

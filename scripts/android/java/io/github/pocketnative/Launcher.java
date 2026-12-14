@@ -84,7 +84,7 @@ public final class Launcher extends Activity {
     private static final int PICK_KEYS = 4;
     /** a shortcut's intent: the game in the "game" extra, played at once. */
     private static final String PLAY_GAME = "io.github.pocketnative.PLAY";
-    private static final String RELEASES = "https://api.github.com/repos/whovian64/pocket-native/releases/latest";
+    private static final String RELEASES = "https://api.github.com/repos/Rongyaoyaoooooo/GirdeniaDDS/releases/latest";
 
     private final List<File> games = new ArrayList<>();
     private GameList list;
@@ -142,7 +142,30 @@ public final class Launcher extends Activity {
         view.setAdapter(list);
         view.setOnItemClickListener((parent, row, position, id) -> play(games.get(position)));
         view.setOnItemLongClickListener((parent, row, position, id) -> {
-            pin(games.get(position));
+            File folder = games.get(position);
+            if (Girdenia.defaultPhase(folder.getName()) < 0) {
+                pin(folder);
+                return true;
+            }
+            boolean enabled = Girdenia.phase(folder) >= 0;
+            String toggle = enabled ? "Use standard timing" : "Enable RG DDS low latency";
+            new AlertDialog.Builder(this).setTitle(name(folder))
+                    .setItems(new String[] {toggle, "Pin shortcut"}, (dialog, which) -> {
+                        if (which == 1) {
+                            pin(folder);
+                            return;
+                        }
+                        File data = new File(folder, "data");
+                        File flag = new File(data, "stock-runtime.flag");
+                        try {
+                            if (!data.isDirectory() && !data.mkdirs()) throw new IOException();
+                            if (!(enabled ? flag.createNewFile() : flag.delete())) throw new IOException();
+                            list.notifyDataSetChanged();
+                            Toast.makeText(this, "Applies on the next cold start", Toast.LENGTH_LONG).show();
+                        } catch (IOException error) {
+                            Toast.makeText(this, "Could not change timing", Toast.LENGTH_LONG).show();
+                        }
+                    }).show();
             return true;
         });
         page.addView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -344,7 +367,9 @@ public final class Launcher extends Activity {
             }
             row.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
             TextView text = new TextView(Launcher.this);
-            text.setText(name(folder));
+            String timing = Girdenia.defaultPhase(folder.getName()) < 0 ? ""
+                    : Girdenia.phase(folder) >= 0 ? "\nRG DDS · Low latency" : "\nRG DDS · Standard";
+            text.setText(name(folder) + timing);
             text.setTextColor(Color.WHITE);
             text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
             text.setPadding(dp(16), 0, 0, 0);
@@ -402,7 +427,7 @@ public final class Launcher extends Activity {
     private void start(File folder, boolean fresh) {
         Intent intent = new Intent(this, Game.class);
         intent.putExtra("game", folder.getAbsolutePath());
-        intent.putExtra("orientation", prefs().getString("orientation", "auto"));
+        intent.putExtra("orientation", prefs().getString("orientation", "landscape"));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | (fresh ? Intent.FLAG_ACTIVITY_CLEAR_TASK : 0));
         ActivityOptions options = ActivityOptions.makeBasic();
         options.setLaunchDisplayId(Display.DEFAULT_DISPLAY);
@@ -1337,10 +1362,10 @@ public final class Launcher extends Activity {
         String[] orientations = {"auto", "landscape", "portrait"};
         page.addView(choice("Orientation", "How games are held. Auto turns with the device.",
                 new String[] {"Auto", "Landscape", "Portrait"},
-                indexOf(orientations, prefs().getString("orientation", "auto")), true,
+                indexOf(orientations, prefs().getString("orientation", "landscape")), true,
                 which -> prefs().edit().putString("orientation", orientations[which]).apply()));
         page.addView(choice("Touch controls", "Buttons and a circle pad on the screen. They hide while a gamepad is used.",
-                new String[] {"On", "Off"}, "false".equals(setting("touch_controls", "true")) ? 1 : 0, true,
+                new String[] {"On", "Off"}, "false".equals(setting("touch_controls", "false")) ? 1 : 0, true,
                 which -> putSetting("touch_controls", which == 0 ? "true" : "false")));
         String[] aspects = {"Original", "Integer", "FourThree", "SixteenTen", "SixteenNine", "Stretch"};
         page.addView(choice("Aspect ratio", "The screens' shape: as on the 3DS, scaled by whole pixels, the top one wider or narrower, or both stretched to fill.",
@@ -1375,7 +1400,7 @@ public final class Launcher extends Activity {
                     }
                 }));
         TextView note = new TextView(this);
-        note.setText("Changes take effect the next time a game starts. More settings are in the menu in game, the Menu button or Back, where Edit touch controls moves and sizes them.\n\nPocket Native " + version());
+        note.setText("Changes take effect the next time a game starts. More settings are in the menu in game, the Menu button or Back, where Edit touch controls moves and sizes them.\n\nGirdeniaDDS " + version());
         note.setTextColor(0xFF777777);
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         note.setPadding(dp(16), dp(20), dp(16), 0);
@@ -1392,7 +1417,7 @@ public final class Launcher extends Activity {
      */
     private void copyLogs() {
         new Thread(() -> {
-            StringBuilder text = new StringBuilder("Pocket Native " + version() + ", " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + "\n");
+            StringBuilder text = new StringBuilder("GirdeniaDDS " + version() + ", " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + "\n");
             for (android.app.ApplicationExitInfo exit : getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(null, 0, 10)) {
                 text.append(exit.getProcessName()).append(" ended ").append(new java.util.Date(exit.getTimestamp())).append(", reason ").append(exit.getReason())
                         .append(", status ").append(exit.getStatus()).append(", ").append(exit.getDescription()).append('\n');
@@ -1624,18 +1649,18 @@ public final class Launcher extends Activity {
                 JSONArray assets = release.getJSONArray("assets");
                 for (int i = 0; i < assets.length(); i++) {
                     JSONObject asset = assets.getJSONObject(i);
-                    if (asset.getString("name").endsWith(".apk")) {
+                    if (asset.getString("name").equals("GirdeniaDDS.apk")) {
                         apk = asset.getString("browser_download_url");
                     }
                 }
                 if (!newer(latest, version())) {
-                    message = "Pocket Native " + version() + " is the latest";
+                    message = "GirdeniaDDS " + version() + " is the latest";
                 } else if (apk == null) {
-                    message = "Pocket Native " + latest + " is out, but has no Android app yet";
+                    message = "GirdeniaDDS " + latest + " is out, but has no Android app yet";
                 } else {
                     String url = apk;
                     runOnUiThread(() -> new AlertDialog.Builder(this)
-                            .setTitle("Pocket Native " + latest)
+                            .setTitle("GirdeniaDDS " + latest)
                             .setMessage("Download and install it? Your games and saves stay.")
                             .setPositiveButton("Update", (dialog, which) -> download(url))
                             .setNegativeButton("Not now", null)

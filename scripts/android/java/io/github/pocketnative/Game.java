@@ -20,6 +20,26 @@ import java.util.concurrent.TimeUnit;
  * comes in the "game" extra, which android_main reads.
  */
 public final class Game extends NativeActivity {
+    private boolean lowLatency;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        SecondScreen.resume(this);
+    }
+
+    @Override
+    protected void onPause() {
+        SecondScreen.hideForHome();
+        super.onPause();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        SecondScreen.pause();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         String orientation = getIntent().getStringExtra("orientation");
@@ -38,6 +58,16 @@ public final class Game extends NativeActivity {
             out.write(String.valueOf(getIntent().getStringExtra("game")).getBytes(StandardCharsets.UTF_8));
         } catch (IOException ignored) {
         }
+        // NativeActivity starts the game thread in super.onCreate. Select its profile first.
+        String path = getIntent().getStringExtra("game");
+        int phase = Girdenia.phase(path == null ? null : new File(path));
+        try {
+            android.system.Os.setenv("GIRDENIA_PHASE_US", Integer.toString(phase), true);
+            lowLatency = phase >= 0;
+            android.util.Log.i("GirdeniaDDS", "Input phase (us): " + phase);
+        } catch (android.system.ErrnoException error) {
+            android.util.Log.w("GirdeniaDDS", "Using default timing", error);
+        }
         super.onCreate(state);
         hideBars();
     }
@@ -46,6 +76,11 @@ public final class Game extends NativeActivity {
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused) {
+            if (lowLatency) {
+                getWindow().getDecorView().requestUnbufferedDispatch(
+                        android.view.InputDevice.SOURCE_CLASS_JOYSTICK
+                        | android.view.InputDevice.SOURCE_CLASS_BUTTON);
+            }
             hideBars();
         }
     }

@@ -1,6 +1,10 @@
 //! PICA200 GPU emulation.
 
 mod overlay;
+#[cfg(target_os = "android")]
+pub mod dds;
+#[cfg(any(target_os = "android", test))]
+mod dds_timing;
 pub mod blend;
 pub mod fog;
 pub mod proctex;

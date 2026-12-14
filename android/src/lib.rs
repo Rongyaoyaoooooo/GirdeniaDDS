@@ -38,6 +38,10 @@ const STICK: f32 = 1800.0;
 const JOYSTICK: u32 = 0x0000_0010;
 const TOUCHSCREEN: u32 = 0x0000_1002;
 
+mod vsync;
+use vsync::*;
+use zakuro_gpu::dds;
+
 #[no_mangle]
 fn android_main(app: AndroidApp) {
     let own = app.internal_data_path().unwrap_or_else(|| PathBuf::from("/data/local/tmp/pocket-native"));
@@ -76,6 +80,23 @@ fn android_main(app: AndroidApp) {
         app.enable_motion_axis(axis);
     }
 
+    if let Some(phase) = std::env::var("GIRDENIA_PHASE_US").ok()
+        .and_then(|s| s.parse::<i64>().ok()).filter(|&v| (0..16644).contains(&v))
+    {
+        dds::ENABLE.store(true, Ordering::Relaxed);
+        dds::PHASE.store(phase, Ordering::Relaxed);
+        // AChoreographer callbacks are expected on the NativeActivity looper.
+        if std::env::var_os("RUST_LOG").is_none() {
+            std::env::set_var("RUST_LOG", "info,android_activity::activity_impl=off");
+        }
+        // SAFETY: the callback uses no activity data and runs on this looper.
+        unsafe {
+            let c = AChoreographer_getInstance();
+            if !c.is_null() {
+                AChoreographer_postFrameCallback64(c, display_tick, c);
+            }
+        }
+    }
     let pad = input::share();
     if stacked {
         log::info!("a {window_width}x{window_height} window, both panels stacked by GammaOS's DualStack");
@@ -209,11 +230,18 @@ fn handle(event: &InputEvent, pad: &std::sync::Mutex<Pad>, size: (i32, i32)) -> 
             pad.pad_used |= !matches!(key.key_code(), Keycode::Back | Keycode::Menu);
             match key.action() {
                 KeyAction::Down => {
-                    pad.keys.insert(code);
+                    if pad.keys.insert(code) {
+                        // Preserve unsampled taps without extending holds on release.
+                        if dds::ENABLE.load(Ordering::Relaxed) {
+                            pad.let_go.insert(code);
+                        }
+                    }
                 }
                 KeyAction::Up => {
                     pad.keys.remove(&code);
-                    pad.let_go.insert(code);
+                    if !dds::ENABLE.load(Ordering::Relaxed) {
+                        pad.let_go.insert(code);
+                    }
                 }
                 _ => {}
             }
